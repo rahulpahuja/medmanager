@@ -947,12 +947,13 @@ function paintTargets(D){
   el.className=tgView==='grid'?'tgrid':'';
   document.querySelectorAll('[data-tgview]').forEach(b=>b.classList.toggle('on',b.dataset.tgview===tgView));
   if(!D.cards.length){el.innerHTML='<div class="empty">No targets set. Add one above.</div>';return}
-  el.innerHTML=D.cards.map(c=>{
+  const strs=D.cards.map(c=>{
     const t=c.t,d=doctor(t.doctorId);
     const head='<div class="thead tg"><div class="tt"><b>'+esc(d.name)+'</b>'+(t.note?'<span class="tnote">'+esc(t.note)+'</span>':'')+
       '<div class="meta">'+money(t.amount)+' every '+esc(unitTxt(t.dur,t.unit))+' \u00B7 from '+dmy(t.start)+
       ' \u00B7 '+c.all+' period'+(c.all===1?'':'s')+'</div>'+
-      '<div class="tauto '+(t.auto?'on':'off')+'"><i></i>'+(t.auto?'Auto rollover on':'Auto rollover off')+'</div></div>'+
+      '<div class="tauto '+(t.auto?'on':'off')+'"><i></i>'+(t.auto?'Auto rollover on':'Auto rollover off')+'</div>'+
+      (t.via?'<div class="tnew">New target \u00B7 created by rollover from \u201C'+esc(tgShort(t.via))+'\u201D</div>':'')+'</div>'+
       '<span class="sp noprint">'+
         '<button class="ghost" data-tgauto="'+t.id+'">'+(t.auto?'Turn off auto rollover':'Always roll over')+'</button>'+
         '<button class="ghost" data-tgarch="'+t.id+'">Archive</button>'+
@@ -994,7 +995,10 @@ function paintTargets(D){
     const open=!!tgPer[t.id];
     return '<div class="tcard'+(open?' wide':'')+'" data-card="'+t.id+'">'+head+adjNote+prog+sum+'<div class="tmore noprint"><button class="ghost" data-tgper="'+t.id+'">'+
       (open?'Hide periods':'Show all '+c.ps.length+' period'+(c.ps.length===1?'':'s'))+'</button></div>'+(open?table:'')+'</div>';
-  }).join('');
+  });
+  /* targets created by a rollover are listed apart from the originals */
+  const isNew=D.cards.map(c=>!!c.t.via),news=strs.filter((x,i)=>isNew[i]),orig=strs.filter((x,i)=>!isNew[i]);
+  el.innerHTML=news.length?(orig.length?'<h3 class="tgsec">Targets</h3>'+orig.join(''):'')+'<h3 class="tgsec">New targets from rollover ('+news.length+')</h3>'+news.join(''):strs.join('');
 }
 
 /* ---------- archive history ---------- */
@@ -1529,7 +1533,7 @@ $('rollGo').onclick=()=>{
     if(!dur||dur<=0){$('rollErr').textContent='Enter how long one period runs.';return}
     if(!start){$('rollErr').textContent='Pick the start date.';return}
     val_=uid();
-    S.targets.push({id:val_,doctorId:t.doctorId,amount,dur,unit:$('rollUnit').value,start,note:$('rollNote').value.trim(),auto:false,rolls:{}});
+    S.targets.push({id:val_,doctorId:t.doctorId,amount,dur,unit:$('rollUnit').value,start,note:$('rollNote').value.trim(),auto:false,rolls:{},via:t.id});
   }
   t.rolls=t.rolls||{};t.rolls[rollCtx.i]=val_;
   $('rollWrap').style.display='none';rollCtx=null;save();
@@ -1925,7 +1929,7 @@ function mergeData(d){
     if(!S.doctors.some(x=>x.id===did))return;
     if(S.targets.some(x=>x.id===t.id||(x.doctorId===did&&x.start===t.start&&+x.amount===+t.amount&&+x.dur===+t.dur&&x.unit===t.unit))){skip.g++;return}
     S.targets.push({id:S.targets.some(x=>x.id===t.id)?uid():t.id,doctorId:did,amount:+t.amount||0,dur:+t.dur||1,
-      unit:t.unit||'months',start:t.start,note:t.note||'',auto:!!t.auto,archivedAt:+t.archivedAt||0,rolls:t.rolls||{},ts:+t.ts||nowTs()});add.g++;
+      unit:t.unit||'months',start:t.start,note:t.note||'',auto:!!t.auto,archivedAt:+t.archivedAt||0,rolls:t.rolls||{},via:t.via||'',ts:+t.ts||nowTs()});add.g++;
   });
   S.rx.forEach(r=>{if(r.targetId&&!S.targets.some(t=>t.id===r.targetId))r.targetId='';});
   (d.incentives||[]).forEach(x=>{
