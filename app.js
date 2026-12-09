@@ -971,7 +971,7 @@ function paintTargets(D){
       '<td class="r num"><b>'+money(p.eff)+'</b></td>'+
       '<td class="r num paid">'+money(p.ach)+'</td>'+
       '<td class="r num '+cls(p.gap)+'">'+gapTxt(p.gap)+'</td>'+
-      '<td class="nowrap act-col noprint">'+(t.auto?'<span class="muted">auto</span>'
+      '<td class="nowrap act-col noprint"><button class="ghost" data-pprint="'+t.id+':'+p.i+'" title="Print this period with all its entries">Print</button> '+(t.auto?'<span class="muted">auto</span>'
         :'<button class="ghost" data-roll="'+t.id+':'+p.i+'">'+(p.rolled?(p.toId?'Rolled \u2192 '+esc(tgTo(p.toId))+' \u2713 undo':'Rolled \u2713 undo'):'Roll into next')+'</button>')+'</td></tr>'+periodDetail(t,p)).join('')
       ||'<tr><td colspan="9" class="empty">No periods to show.</td></tr>';
     const done=c.ps.filter(p=>p.gap<=0).length;
@@ -1444,6 +1444,7 @@ document.body.addEventListener('click',e=>{
     if(p){tgOpen[d.pexp]=!tgIsOpen(t,p);render()}}
   if(d.tgview){tgView=d.tgview==='grid'?'grid':'list';try{localStorage.setItem('tgview',tgView)}catch(e){}render()}
   if(d.tgprint)printTarget(d.tgprint);
+  if(d.pprint){const [tid,pi]=d.pprint.split(':');printPeriod(tid,+pi)}
   if(d.tgper){tgPer[d.tgper]=!tgPer[d.tgper];render()}
   if(d.etg)loadTg(d.etg);
   if(d.dtg){const x=S.targets.find(v=>v.id===d.dtg);
@@ -1466,6 +1467,32 @@ function printTarget(id){
   card.classList.add('print-this');document.body.classList.add('print-tg');
   const done=()=>{window.removeEventListener('afterprint',done);document.body.classList.remove('print-tg');
     card.classList.remove('print-this');tgPer[id]=hadOpen;render()};
+  window.addEventListener('afterprint',done);
+  window.print();
+}
+
+/* print one period of one target: a sheet with its figures and every entry in it */
+function printPeriod(tid,i){
+  const t=S.targets.find(x=>x.id===tid),p=t&&periodsOf(t)[i];if(!p)return;
+  const rx=rxOfPeriod(t,p).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.ts||0)-(b.ts||0));
+  const notes=[];
+  if(p.own)notes.push('Carried in '+smoney(p.own)+' from previous period (P'+p.i+')');
+  p.from.forEach(x=>notes.push('Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+(x.pi+1)+' ended '+dmy(x.date)));
+  const rows=rx.map(r=>'<tr><td class="num">'+dmy(r.date)+'</td><td>'+esc(party(r.partyId).name)+'</td><td>'+
+    esc((r.lines||[]).map(l=>l.name+(+l.qty?' \u00D7'+l.qty:'')).join(', '))+'</td><td class="r num">'+money(rxTot(r))+'</td></tr>').join('');
+  const total=rx.reduce((a,r)=>a+rxTot(r),0);
+  const sh=$('printSheet');
+  sh.innerHTML='<h2>'+esc(doctor(t.doctorId).name)+' \u00B7 Target period P'+(p.i+1)+'</h2>'+
+    '<p>'+esc(tgLabel(t))+'<br>Period '+dmy(p.s)+' to '+dmy(p.e)+' \u00B7 printed '+dmy(today())+'</p>'+
+    '<table><thead><tr><th class="r">Base target</th><th class="r">Carried in</th><th class="r">Effective target</th><th class="r">Prescribed</th><th class="r">Short / surplus</th></tr></thead>'+
+    '<tbody><tr><td class="r num">'+money(p.base)+'</td><td class="r num">'+(p.carry?smoney(p.carry):'\u2014')+'</td><td class="r num"><b>'+money(p.eff)+'</b></td>'+
+    '<td class="r num">'+money(p.ach)+'</td><td class="r num">'+gapTxt(p.gap)+'</td></tr></tbody></table>'+
+    (notes.length?'<p>'+notes.map(n=>'\u21B3 '+n).join('<br>')+'</p>':'')+
+    '<h3>Entries in this period ('+rx.length+')</h3>'+
+    (rx.length?'<table><thead><tr><th>Date</th><th>Medical</th><th>Medicines</th><th class="r">Amount</th></tr></thead><tbody>'+rows+
+      '</tbody><tfoot><tr><td colspan="3">Total</td><td class="r num">'+money(total)+'</td></tr></tfoot></table>':'<p>No prescriptions in this period.</p>');
+  sh.classList.add('print-this');document.body.classList.add('print-tg');
+  const done=()=>{window.removeEventListener('afterprint',done);document.body.classList.remove('print-tg');sh.classList.remove('print-this');sh.innerHTML=''};
   window.addEventListener('afterprint',done);
   window.print();
 }
