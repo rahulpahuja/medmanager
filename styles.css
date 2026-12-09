@@ -136,6 +136,14 @@ tr.hl{background:var(--hl)}
 .chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)}
 .chk input{min-width:0;width:16px;height:16px}
 .bar2{padding:10px 16px;font-size:12px;color:var(--ink2);border-top:1px solid var(--line)}
+.pexp{padding:0 6px;margin-right:6px;min-width:0;font-size:11px;line-height:18px}
+.psub{font-size:11px;font-weight:400;color:var(--ink2)}
+tr.pdet td{background:var(--soft);padding:10px 16px 12px}
+.pline{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin-bottom:8px;font-size:13px}
+.pnotes{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--ink2)}
+.ptab{font-size:13px}
+.ptab th,.ptab td{padding:5px 10px!important;background:transparent!important}
+.pitems{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tadj{padding:0 16px 10px;font-size:12px;color:var(--ink2)}
 .tprog{padding:0 16px 14px}
 .tprog-row{display:flex;align-items:center;gap:12px}

@@ -683,12 +683,12 @@ function periodsOf(t,seen){
     const future=i>0&&s>lim;
     if(future&&!prevRolled)break;
     const nx=addSpan(s,dur,t.unit),e=shiftDay(nx,-1);
-    const adj=inc.filter(x=>(i===0&&x.date<s)||(x.date>=s&&x.date<=e)).reduce((a,x)=>a+x.gap,0);
+    const from=inc.filter(x=>(i===0&&x.date<s)||(x.date>=s&&x.date<=e)),adj=from.reduce((a,x)=>a+x.gap,0);
     const base=+t.amount||0,ach=rxValueForTarget(t.id,t.doctorId,s,e),eff=base+carry+adj,gap=eff-ach;
     const rv=t.rolls&&t.rolls[i];
     const toId=(!t.auto&&typeof rv==='string')?rv:'';
     const rolled=!!(t.auto||rv);
-    out.push({i,s,e,base,carry:carry+adj,adj,eff,ach,gap,rolled,toId,cur:today()>=s&&today()<=e});
+    out.push({i,s,e,base,carry:carry+adj,own:carry,adj,from,eff,ach,gap,rolled,toId,cur:today()>=s&&today()<=e});
     carry=(rolled&&!toId)?gap:0;prevRolled=rolled&&!toId;
     s=nx;i++;
     if(future||(i===1&&s>lim&&!rolled))break;
@@ -920,6 +920,24 @@ function targetsData(){
   D.sums=[['Targets',list.length],['Periods shown',D.rows.length]];
   return D;
 }
+/* per-period detail: carry source and that period's own prescriptions, each editable/deletable */
+const tgOpen={};
+const tgIsOpen=(t,p)=>{const k=t.id+':'+p.i;return k in tgOpen?tgOpen[k]:p.cur};
+function periodDetail(t,p){
+  if(!tgIsOpen(t,p))return '';
+  const rx=rxOfTarget(t.id,t.doctorId,p.s,p.e).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.ts||0)-(b.ts||0));
+  const notes=[];
+  if(p.own)notes.push('Carried in '+smoney(p.own)+' from previous period (P'+p.i+'): '+(p.own>0?'shortfall added to this target':'surplus taken off this target'));
+  p.from.forEach(x=>notes.push('Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+(x.pi+1)+' ended '+dmy(x.date)));
+  const list=rx.length?'<table class="ptab"><thead><tr><th>Date</th><th>Medical</th><th>Items</th><th class="r">Value</th><th class="act-col noprint"></th></tr></thead><tbody>'+
+    rx.map(r=>'<tr><td class="num">'+dmy(r.date)+'</td><td>'+esc(party(r.partyId).name)+'</td><td class="pitems">'+
+      esc((r.lines||[]).map(l=>l.name+' \u00D7'+l.qty).join(', '))+'</td><td class="r num">'+money(rxTot(r))+'</td>'+
+      '<td class="nowrap act-col noprint"><button class="ico e" data-er="'+r.id+'" title="Edit">\u270E</button>'+
+      '<button class="ico d" data-dr="'+r.id+'" title="Delete">\u2715</button></td></tr>').join('')+'</tbody></table>'
+    :'<div class="muted">No prescriptions in this period.</div>';
+  return '<tr class="pdet"><td colspan="9"><div class="pline"><b>Prescribed this period: '+money(p.ach)+'</b>'+
+    (notes.length?'<span class="pnotes">'+notes.map(n=>'<span>\u21B3 '+n+'</span>').join('')+'</span>':'')+'</div>'+list+'</td></tr>';
+}
 function paintTargets(D){
   const el=$('tgList');
   if(!D.cards.length){el.innerHTML='<div class="empty">No targets set. Add one above.</div>';return}
@@ -937,15 +955,17 @@ function paintTargets(D){
       '</span></div>';
     const adjNote=(c.inc||[]).map(x=>'<div class="tadj">\u21B3 Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+
       (x.pi+1)+' ended '+dmy(x.date)+' ('+(x.gap<0?'surplus':'short')+')</div>').join('');
-    const rows=c.ps.map(p=>'<tr'+(p.cur?' class="hl"':'')+'><td class="num">P'+(p.i+1)+(p.cur?' \u00B7 now':'')+'</td>'+
+    const rows=c.ps.map(p=>'<tr'+(p.cur?' class="hl"':'')+'><td class="num"><button class="ghost pexp noprint" data-pexp="'+t.id+':'+p.i+'" title="Show prescriptions of this period">'+
+        (tgIsOpen(t,p)?'\u25BE':'\u25B8')+'</button>P'+(p.i+1)+(p.cur?' \u00B7 now':'')+'</td>'+
       '<td class="num">'+dmy(p.s)+'</td><td class="num">'+dmy(p.e)+'</td>'+
       '<td class="r num">'+money(p.base)+'</td>'+
-      '<td class="r num '+(p.carry>0?'due':p.carry<0?'paid':'muted')+'">'+(p.carry?smoney(p.carry):'\u2014')+'</td>'+
+      '<td class="r num '+(p.carry>0?'due':p.carry<0?'paid':'muted')+'">'+(p.carry?smoney(p.carry)+'<div class="psub">'+
+        (p.own?'from P'+p.i:'')+(p.own&&p.adj?' + ':'')+(p.adj?'from other target':'')+'</div>':'\u2014')+'</td>'+
       '<td class="r num"><b>'+money(p.eff)+'</b></td>'+
       '<td class="r num paid">'+money(p.ach)+'</td>'+
       '<td class="r num '+cls(p.gap)+'">'+gapTxt(p.gap)+'</td>'+
       '<td class="nowrap act-col noprint">'+(t.auto?'<span class="muted">auto</span>'
-        :'<button class="ghost" data-roll="'+t.id+':'+p.i+'">'+(p.rolled?(p.toId?'Rolled \u2192 '+esc(tgTo(p.toId))+' \u2713 undo':'Rolled \u2713 undo'):'Roll into next')+'</button>')+'</td></tr>').join('')
+        :'<button class="ghost" data-roll="'+t.id+':'+p.i+'">'+(p.rolled?(p.toId?'Rolled \u2192 '+esc(tgTo(p.toId))+' \u2713 undo':'Rolled \u2713 undo'):'Roll into next')+'</button>')+'</td></tr>'+periodDetail(t,p)).join('')
       ||'<tr><td colspan="9" class="empty">No periods to show.</td></tr>';
     const done=c.ps.filter(p=>p.gap<=0).length;
     const tgt=c.ps.reduce((s,p)=>s+p.base,0),got=c.ps.reduce((s,p)=>s+p.ach,0);
@@ -1393,6 +1413,8 @@ document.body.addEventListener('click',e=>{
   if(d.dr){const x=S.rx.find(v=>v.id===d.dr);
     if(confirm('Delete the entry of '+dmy(x?x.date:'')+' for '+(x?doctor(x.doctorId).name:'')+' \u2014 '+money(x?rxTot(x):0)+'?')){
       S.rx=S.rx.filter(v=>v.id!==d.dr);if(editRx===d.dr)clearRx();save();}}
+  if(d.pexp){const [tid,pi]=d.pexp.split(':'),t=S.targets.find(v=>v.id===tid),p=t&&periodsOf(t)[+pi];
+    if(p){tgOpen[d.pexp]=!tgIsOpen(t,p);render()}}
   if(d.etg)loadTg(d.etg);
   if(d.dtg){const x=S.targets.find(v=>v.id===d.dtg);
     if(confirm('Delete the '+money(x?x.amount:0)+' target for '+(x?doctor(x.doctorId).name:'')+'?')){
