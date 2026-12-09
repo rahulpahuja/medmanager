@@ -637,14 +637,16 @@ const incOf=did=>S.incentives.filter(x=>x.doctorId===did);
 const incEarned=(did,f,t)=>rxOf(did,f,t).reduce((s,r)=>s+rxTot(r)*commPctOn(doctor(did),r.date)/100,0);
 const incPaid=(did,f,t)=>incOf(did).filter(x=>inRange(x.date,f,t)).reduce((s,x)=>s+(+x.amount||0),0);
 const incBalance=did=>incEarned(did)-incPaid(did);
-function shiftDay(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+/* local calendar date as YYYY-MM-DD: toISOString() is UTC and drops a day east of Greenwich */
+const isoLocal=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function shiftDay(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return isoLocal(d)}
 function addSpan(s,n,unit){
   const d=new Date(s+'T00:00:00');
   if(unit==='days')d.setDate(d.getDate()+n);
   else if(unit==='years')d.setFullYear(d.getFullYear()+n);
   else{const day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+n);
     d.setDate(Math.min(day,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()))}
-  return d.toISOString().slice(0,10);
+  return isoLocal(d);
 }
 const unitTxt=(n,u)=>n+' '+(u==='days'?'day':u==='years'?'year':'month')+(n==1?'':'s');
 /* a prescription now counts toward exactly one target, chosen on the entry */
@@ -652,26 +654,46 @@ const rxOfTarget=(tid,did,f,t)=>S.rx.filter(r=>r.doctorId===did&&r.targetId===ti
 const rxValueForTarget=(tid,did,f,t)=>rxOfTarget(tid,did,f,t).reduce((s,r)=>s+rxTot(r),0);
 const activeTargetsOf=did=>S.targets.filter(t=>t.doctorId===did&&!t.archivedAt);
 const tgLabel=t=>(t.note?t.note+' — ':'')+money(t.amount)+' / '+unitTxt(t.dur,t.unit)+' from '+dmy(t.start);
+const tgTo=id=>{const x=S.targets.find(v=>v.id===id);return x?money(x.amount)+' from '+dmy(x.start):'removed target'};
 const tgShort=id=>{const t=S.targets.find(x=>x.id===id);return t?(t.note||money(t.amount)+' / '+unitTxt(t.dur,t.unit)):'—'};
-/* builds every period of a target, applying carried-in rollover */
-function periodsOf(t){
-  const dur=Math.max(1,+t.dur||1),out=[];
+/* shortfall/surplus other targets of the same doctor rolled into this one */
+function incomingTo(t,seen){
+  const out=[];
+  if(seen.includes(t.id))return out;
+  S.targets.forEach(x=>{
+    if(x.id===t.id||x.doctorId!==t.doctorId||!x.rolls)return;
+    Object.keys(x.rolls).forEach(k=>{
+      if(x.rolls[k]!==t.id)return;
+      const p=periodsOf(x,seen.concat(t.id))[+k];
+      if(p)out.push({src:x,gap:p.gap,date:p.e,pi:p.i});
+    });
+  });
+  return out;
+}
+/* builds every period of a target, applying carried-in rollover and amounts adjusted in from other targets */
+function periodsOf(t,seen){
+  seen=seen||[];
+  const dur=Math.max(1,+t.dur||1),out=[],inc=incomingTo(t,seen);
   const lastRx=rxOfTarget(t.id,t.doctorId).map(r=>r.date).sort().pop()||'';
   const ceil=t.archivedAt?new Date(+t.archivedAt).toISOString().slice(0,10):today();
-  const lim=[ceil,lastRx].sort().pop();
+  const lim=[ceil,lastRx].concat(inc.map(x=>x.date)).sort().pop();
   let s=t.start||today(),carry=0,i=0,prevRolled=false;
   while(i<240){
     /* a rolled period must show the next one, even if it hasn't started, so the carry is visible */
     const future=i>0&&s>lim;
     if(future&&!prevRolled)break;
     const nx=addSpan(s,dur,t.unit),e=shiftDay(nx,-1);
-    const base=+t.amount||0,ach=rxValueForTarget(t.id,t.doctorId,s,e),eff=base+carry,gap=eff-ach;
-    const rolled=!!(t.auto||(t.rolls&&t.rolls[i]));
-    out.push({i,s,e,base,carry,eff,ach,gap,rolled,cur:today()>=s&&today()<=e});
-    carry=rolled?gap:0;prevRolled=rolled;
+    const adj=inc.filter(x=>(i===0&&x.date<s)||(x.date>=s&&x.date<=e)).reduce((a,x)=>a+x.gap,0);
+    const base=+t.amount||0,ach=rxValueForTarget(t.id,t.doctorId,s,e),eff=base+carry+adj,gap=eff-ach;
+    const rv=t.rolls&&t.rolls[i];
+    const toId=(!t.auto&&typeof rv==='string')?rv:'';
+    const rolled=!!(t.auto||rv);
+    out.push({i,s,e,base,carry:carry+adj,adj,eff,ach,gap,rolled,toId,cur:today()>=s&&today()<=e});
+    carry=(rolled&&!toId)?gap:0;prevRolled=rolled&&!toId;
     s=nx;i++;
     if(future||(i===1&&s>lim&&!rolled))break;
   }
+  out.incoming=inc;
   return out;
 }
 
@@ -885,10 +907,10 @@ function targetsData(){
     headers:['Doctor','Label','Period','From','To','Base target','Carried in','Effective target','Achieved','Short / surplus','Rolled'],
     aligns:['l','l','l','l','l','r','r','r','r','r','l'],ids:[],rows:[],cards:[]};
   list.forEach(t=>{
-    let ps=periodsOf(t);
+    const full=periodsOf(t);let ps=full;
     if(show==='cur'){const c=ps.filter(p=>p.cur);ps=c.length?c:ps.slice(-1)}
     else if(show==='run'){const ci=ps.findIndex(p=>p.cur);ps=ci>-1?ps.slice(0,ci+1):ps}
-    D.cards.push({t,ps,all:periodsOf(t).length});
+    D.cards.push({t,ps,all:full.length,inc:full.incoming});
     ps.forEach(p=>{D.ids.push(t.id);
       D.rows.push([T(doctor(t.doctorId).name),T(t.note||'\u2014'),T('P'+(p.i+1)),T(dmy(p.s)),T(dmy(p.e)),
         T(money(p.base),'','r'),T(p.carry?smoney(p.carry):'\u2014',p.carry>0?'due':p.carry<0?'paid':'','r'),
@@ -913,6 +935,8 @@ function paintTargets(D){
         '<button class="ico e" data-etg="'+t.id+'" title="Edit">\u270E</button>'+
         '<button class="ico d" data-dtg="'+t.id+'" title="Delete">\u2715</button>'+
       '</span></div>';
+    const adjNote=(c.inc||[]).map(x=>'<div class="tadj">\u21B3 Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+
+      (x.pi+1)+' ended '+dmy(x.date)+' ('+(x.gap<0?'surplus':'short')+')</div>').join('');
     const rows=c.ps.map(p=>'<tr'+(p.cur?' class="hl"':'')+'><td class="num">P'+(p.i+1)+(p.cur?' \u00B7 now':'')+'</td>'+
       '<td class="num">'+dmy(p.s)+'</td><td class="num">'+dmy(p.e)+'</td>'+
       '<td class="r num">'+money(p.base)+'</td>'+
@@ -921,7 +945,7 @@ function paintTargets(D){
       '<td class="r num paid">'+money(p.ach)+'</td>'+
       '<td class="r num '+cls(p.gap)+'">'+gapTxt(p.gap)+'</td>'+
       '<td class="nowrap act-col noprint">'+(t.auto?'<span class="muted">auto</span>'
-        :'<button class="ghost" data-roll="'+t.id+':'+p.i+'">'+(p.rolled?'Rolled \u2713 undo':'Roll into next')+'</button>')+'</td></tr>').join('')
+        :'<button class="ghost" data-roll="'+t.id+':'+p.i+'">'+(p.rolled?(p.toId?'Rolled \u2192 '+esc(tgTo(p.toId))+' \u2713 undo':'Rolled \u2713 undo'):'Roll into next')+'</button>')+'</td></tr>').join('')
       ||'<tr><td colspan="9" class="empty">No periods to show.</td></tr>';
     const done=c.ps.filter(p=>p.gap<=0).length;
     const tgt=c.ps.reduce((s,p)=>s+p.base,0),got=c.ps.reduce((s,p)=>s+p.ach,0);
@@ -930,7 +954,7 @@ function paintTargets(D){
       Math.min(100,pct).toFixed(1)+'%"></div></div><span class="tprog-pct">'+Math.round(pct)+'%</span></div>'+
       '<div class="tprog-cap">of target achieved so far · '+money(got)+' against '+money(tgt)+
       (c.ps.length>1?' over '+c.ps.length+' periods':'')+'</div></div>':'';
-    return '<div class="tcard">'+head+prog+'<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
+    return '<div class="tcard">'+head+adjNote+prog+'<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
       '<th class="r">Base target</th><th class="r">Carried in</th><th class="r">Effective target</th><th class="r">Achieved</th>'+
       '<th class="r">Short / surplus</th><th class="act-col noprint">Rollover</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
       '<div class="bar2">'+done+' of '+c.ps.length+' period'+(c.ps.length===1?'':'s')+' met.</div></div>';
@@ -1176,7 +1200,7 @@ $('tgArchList').addEventListener('click',e=>{
       delete t.archivedAt;save();renderArchiveHistory();}}
   if(b.dataset.tgdel){const t=S.targets.find(v=>v.id===b.dataset.tgdel);
     if(t&&confirm('Delete this archived target for good?\nPrescriptions linked to it keep their history but stop counting toward any target.')){
-      S.targets=S.targets.filter(v=>v.id!==t.id);save();renderArchiveHistory();}}
+      S.targets=S.targets.filter(v=>v.id!==t.id);dropRollsTo(t.id);save();renderArchiveHistory();}}
 });
 $('tAllParties').onclick=e=>{if(e.target.closest('button'))return;const tr=e.target.closest('tr[data-p]');if(!tr)return;
   openParty=tr.dataset.p;detail();$('detailCard').scrollIntoView({behavior:'smooth',block:'start'})};
@@ -1372,16 +1396,54 @@ document.body.addEventListener('click',e=>{
   if(d.etg)loadTg(d.etg);
   if(d.dtg){const x=S.targets.find(v=>v.id===d.dtg);
     if(confirm('Delete the '+money(x?x.amount:0)+' target for '+(x?doctor(x.doctorId).name:'')+'?')){
-      S.targets=S.targets.filter(v=>v.id!==d.dtg);if(editTg===d.dtg)clearTg();save();}}
+      S.targets=S.targets.filter(v=>v.id!==d.dtg);dropRollsTo(d.dtg);if(editTg===d.dtg)clearTg();save();}}
   if(d.tgarch){const x=S.targets.find(v=>v.id===d.tgarch);
     if(x&&confirm('Archive the '+(x.note?'"'+x.note+'" ':'')+money(x.amount)+' target for '+doctor(x.doctorId).name+'?\n'+
       'It stops counting new orders and moves to Archive History. You can restore it any time.')){
       x.archivedAt=Date.now();if(editTg===x.id)clearTg();save();}}
   if(d.tgauto){const t=S.targets.find(v=>v.id===d.tgauto);if(t){t.auto=!t.auto;save()}}
   if(d.roll){const [tid,pi]=d.roll.split(':'),t=S.targets.find(v=>v.id===tid);
-    if(t){t.rolls=t.rolls||{};if(t.rolls[pi])delete t.rolls[pi];else t.rolls[pi]=1;save()}}
+    if(t){t.rolls=t.rolls||{};if(t.rolls[pi]){delete t.rolls[pi];save()}else openRoll(t,+pi)}}
   if(d.x)exportIt(d.x,e.target.closest('.card'));
 });
+
+/* ---------- roll a period into the next period, another target, or a new target ---------- */
+let rollCtx=null;
+function dropRollsTo(id){S.targets.forEach(x=>{if(x.rolls)for(const k in x.rolls)if(x.rolls[k]===id)delete x.rolls[k]})}
+function rollMode(){return document.querySelector('input[name="rollMode"]:checked').value}
+function rollShow(){const m=rollMode();$('rollOtherBox').style.display=m==='other'?'':'none';$('rollNewBox').style.display=m==='new'?'':'none';$('rollErr').textContent=''}
+function openRoll(t,i){
+  const p=periodsOf(t)[i];if(!p)return;
+  const others=activeTargetsOf(t.doctorId).filter(x=>x.id!==t.id);
+  rollCtx={tid:t.id,i,gap:p.gap,end:p.e};
+  $('rollSum').textContent='P'+(i+1)+' of '+tgShort(t.id)+' ended '+dmy(p.e)+' at '+money(p.ach)+' against '+money(p.eff)+': '+
+    (p.gap<0?money(-p.gap)+' ahead (surplus)':p.gap>0?money(p.gap)+' short':'exactly on target')+'.';
+  $('rollOther').innerHTML=others.map(x=>'<option value="'+x.id+'">'+esc(tgLabel(x))+'</option>').join('');
+  document.querySelector('input[name="rollMode"][value="other"]').disabled=!others.length;
+  document.querySelector('input[name="rollMode"][value="next"]').checked=true;
+  $('rollUnit').innerHTML=$('gUnit').innerHTML;
+  $('rollAmt').value=t.amount;$('rollDur').value=t.dur;$('rollUnit').value=t.unit;$('rollStart').value=shiftDay(p.e,1);
+  $('rollNote').value=p.gap?'Adjusted '+smoney(p.gap)+' from '+tgShort(t.id)+' P'+(i+1):'';
+  rollShow();$('rollWrap').style.display='flex';
+}
+document.querySelectorAll('input[name="rollMode"]').forEach(r=>r.onchange=rollShow);
+$('rollCancel').onclick=()=>{$('rollWrap').style.display='none';rollCtx=null};
+$('rollGo').onclick=()=>{
+  if(!rollCtx)return;
+  const t=S.targets.find(x=>x.id===rollCtx.tid);if(!t)return;
+  const m=rollMode();let val_=1;
+  if(m==='other'){val_=$('rollOther').value;if(!val_){$('rollErr').textContent='Pick a target.';return}}
+  if(m==='new'){
+    const amount=+$('rollAmt').value,dur=+$('rollDur').value,start=$('rollStart').value;
+    if(!amount||amount<=0){$('rollErr').textContent='Enter the new target amount.';return}
+    if(!dur||dur<=0){$('rollErr').textContent='Enter how long one period runs.';return}
+    if(!start){$('rollErr').textContent='Pick the start date.';return}
+    val_=uid();
+    S.targets.push({id:val_,doctorId:t.doctorId,amount,dur,unit:$('rollUnit').value,start,note:$('rollNote').value.trim(),auto:false,rolls:{}});
+  }
+  t.rolls=t.rolls||{};t.rolls[rollCtx.i]=val_;
+  $('rollWrap').style.display='none';rollCtx=null;save();
+};
 
 /* ---------- forms ---------- */
 

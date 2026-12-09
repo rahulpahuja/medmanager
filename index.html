@@ -467,6 +467,27 @@
   <p style="margin-top:14px;font-size:13px"><a href="#" id="actReqLink">Don't have a key? Request one</a></p>
 </div></div>
 
+<div class="ovl" id="rollWrap" style="display:none"><div class="box">
+  <h3>Roll this period over</h3>
+  <p id="rollSum"></p>
+  <label class="chk"><input type="radio" name="rollMode" value="next" checked> Into the next period of this target</label>
+  <label class="chk"><input type="radio" name="rollMode" value="other"> Into another target of this doctor</label>
+  <div id="rollOtherBox" style="display:none;margin:8px 0 0 22px"><select id="rollOther"></select></div>
+  <label class="chk"><input type="radio" name="rollMode" value="new"> Into a new target</label>
+  <div id="rollNewBox" style="display:none;margin:8px 0 0 22px">
+    <div class="row">
+      <div class="f"><label>Amount</label><input id="rollAmt" type="number" min="1"></div>
+      <div class="f"><label>Every</label><input id="rollDur" type="number" min="1"></div>
+      <div class="f"><label>Unit</label><select id="rollUnit"></select></div>
+      <div class="f"><label>Starts</label><input id="rollStart" type="date"></div>
+    </div>
+    <div class="row"><div class="f" style="flex:1"><label>Note</label><input id="rollNote" placeholder="e.g. adjusted from previous target"></div></div>
+  </div>
+  <div class="hint">The amount ahead or short is added to or taken off the receiving target and shown on it as an adjustment.</div>
+  <div class="hint due" id="rollErr"></div>
+  <div class="row" style="margin-top:10px"><button class="act" id="rollGo">Roll over</button><button class="ghost" id="rollCancel">Cancel</button></div>
+</div></div>
+
 <div class="ovl" id="reqWrap" style="display:none;z-index:65"><div class="box">
   <h3 data-icon="mail">Request a software key</h3>
   <p>Tell us who you are and we'll email a key to you once it's approved.</p>
