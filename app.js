@@ -687,7 +687,7 @@ function periodsOf(t,seen){
     if(future&&!prevRolled)break;
     const nx=addSpan(s,dur,t.unit),e=shiftDay(nx,-1);
     const from=inc.filter(x=>(i===0&&x.date<s)||(x.date>=s&&x.date<=e)),adj=from.reduce((a,x)=>a+x.gap,0);
-    const base=+t.amount||0,ach=rxOfPeriod(t,{i,s,e}).reduce((a,r)=>a+rxTot(r),0),eff=base+carry+adj,gap=eff-ach;
+    const ov=t.pov&&t.pov[i],base=(ov!=null&&ov!=='')?+ov:(+t.amount||0),ach=rxOfPeriod(t,{i,s,e}).reduce((a,r)=>a+rxTot(r),0),eff=base+carry+adj,gap=eff-ach;
     const rv=t.rolls&&t.rolls[i];
     const toId=(!t.auto&&typeof rv==='string')?rv:'';
     const rolled=!!(t.auto||rv);
@@ -940,6 +940,7 @@ function periodDetail(t,p){
       '<button class="ico d" data-dr="'+r.id+'" title="Delete">\u2715</button></td></tr>').join('')+'</tbody></table>'
     :'<div class="muted">No prescriptions in this period.</div>';
   const pb='<span class="pbtns noprint"><button class="ghost" data-pprint="'+t.id+':'+p.i+'" title="Figures and all entries together on one sheet">Print period (all entries)</button>'+
+    '<button class="ghost" data-pedit="'+t.id+':'+p.i+'" title="Change this period\'s target amount">Edit period</button><button class="ghost" data-pdel="'+t.id+':'+p.i+'" title="Delete this period\'s entries and reset it">Delete period</button>'+
     (rx.length>1?'<button class="ghost" data-eprint="'+t.id+':'+p.i+':" title="Every entry on its own page">Print each entry separately</button>':'')+'</span>';
   return '<tr class="pdet"><td colspan="9"><div class="pline"><b>Prescribed this period: '+money(p.ach)+'</b>'+pb+
     (notes.length?'<span class="pnotes">'+notes.map(n=>'<span>\u21B3 '+n+'</span>').join('')+'</span>':'')+'</div>'+list+'</td></tr>';
@@ -1451,6 +1452,17 @@ document.body.addEventListener('click',e=>{
   if(d.tgview){tgView=d.tgview==='grid'?'grid':'list';try{localStorage.setItem('tgview',tgView)}catch(e){}render()}
   if(d.tgprint)printTarget(d.tgprint);
   if(d.eprint){const [tid,pi,rid]=d.eprint.split(':');printEntries(tid,+pi,rid||null)}
+  if(d.pedit){const [tid,pi]=d.pedit.split(':'),t=S.targets.find(v=>v.id===tid),p=t&&periodsOf(t)[+pi];
+    if(p){const v=prompt('Target amount for P'+(p.i+1)+' ('+dmy(p.s)+' to '+dmy(p.e)+'). Default is '+money(+t.amount||0)+'. Leave blank to reset:',p.base);
+      if(v!==null){const n=v.trim()===''?null:parseFloat(v.replace(/,/g,''));
+        if(n!==null&&!(n>=0))alert('Enter a valid amount.');
+        else{t.pov=t.pov||{};if(n===null||n===(+t.amount||0))delete t.pov[p.i];else t.pov[p.i]=n;save();}}}}
+  if(d.pdel){const [tid,pi]=d.pdel.split(':'),t=S.targets.find(v=>v.id===tid),p=t&&periodsOf(t)[+pi];
+    if(p){const rx=rxOfPeriod(t,p);
+      if(confirm('Delete P'+(p.i+1)+' ('+dmy(p.s)+' to '+dmy(p.e)+')? This removes its '+rx.length+' entr'+(rx.length===1?'y':'ies')+' ('+money(p.ach)+'), its custom amount and its rollover. Cannot be undone.')){
+        const ids=rx.map(r=>r.id);S.rx=S.rx.filter(r=>ids.indexOf(r.id)<0);
+        if(t.rolls)delete t.rolls[p.i];if(t.pov)delete t.pov[p.i];
+        if(ids.indexOf(editRx)>=0)clearRx();save();}}}
   if(d.pprint){const [tid,pi]=d.pprint.split(':');printPeriod(tid,+pi)}
   if(d.tgper){tgPer[d.tgper]=!tgPer[d.tgper];render()}
   if(d.etg)loadTg(d.etg);
@@ -1956,7 +1968,7 @@ function mergeData(d){
     if(!S.doctors.some(x=>x.id===did))return;
     if(S.targets.some(x=>x.id===t.id||(x.doctorId===did&&x.start===t.start&&+x.amount===+t.amount&&+x.dur===+t.dur&&x.unit===t.unit))){skip.g++;return}
     S.targets.push({id:S.targets.some(x=>x.id===t.id)?uid():t.id,doctorId:did,amount:+t.amount||0,dur:+t.dur||1,
-      unit:t.unit||'months',start:t.start,note:t.note||'',auto:!!t.auto,archivedAt:+t.archivedAt||0,rolls:t.rolls||{},via:t.via||'',ts:+t.ts||nowTs()});add.g++;
+      unit:t.unit||'months',start:t.start,note:t.note||'',auto:!!t.auto,archivedAt:+t.archivedAt||0,rolls:t.rolls||{},pov:t.pov||{},via:t.via||'',ts:+t.ts||nowTs()});add.g++;
   });
   S.rx.forEach(r=>{if(r.targetId&&!S.targets.some(t=>t.id===r.targetId))r.targetId='';});
   (d.incentives||[]).forEach(x=>{
