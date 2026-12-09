@@ -940,7 +940,7 @@ function periodDetail(t,p){
       '<button class="ico d" data-dr="'+r.id+'" title="Delete">\u2715</button></td></tr>').join('')+'</tbody></table>'
     :'<div class="muted">No prescriptions in this period.</div>';
   const pb='<span class="pbtns noprint"><button class="ghost" data-pprint="'+t.id+':'+p.i+'" title="Figures and all entries together on one sheet">Print period (all entries)</button>'+
-    '<button class="ghost" data-pedit="'+t.id+':'+p.i+'" title="Change this period\'s target amount">Edit period</button><button class="ghost" data-pdel="'+t.id+':'+p.i+'" title="Delete this period\'s entries and reset it">Delete period</button>'+
+    '<button class="ghost" data-pedit="'+t.id+':'+p.i+'" title="Change this period\'s target amount">Edit period</button><button class="ghost" data-pdel="'+t.id+':'+p.i+'" title="Delete this period\'s entries (rollover stays)">Delete period</button>'+
     (rx.length>1?'<button class="ghost" data-eprint="'+t.id+':'+p.i+':" title="Every entry on its own page">Print each entry separately</button>':'')+'</span>';
   return '<tr class="pdet"><td colspan="9"><div class="pline"><b>Prescribed this period: '+money(p.ach)+'</b>'+pb+
     (notes.length?'<span class="pnotes">'+notes.map(n=>'<span>\u21B3 '+n+'</span>').join('')+'</span>':'')+'</div>'+list+'</td></tr>';
@@ -1459,10 +1459,9 @@ document.body.addEventListener('click',e=>{
         else{t.pov=t.pov||{};if(n===null||n===(+t.amount||0))delete t.pov[p.i];else t.pov[p.i]=n;save();}}}}
   if(d.pdel){const [tid,pi]=d.pdel.split(':'),t=S.targets.find(v=>v.id===tid),p=t&&periodsOf(t)[+pi];
     if(p){const rx=rxOfPeriod(t,p);
-      if(confirm('Delete P'+(p.i+1)+' ('+dmy(p.s)+' to '+dmy(p.e)+')? This removes its '+rx.length+' entr'+(rx.length===1?'y':'ies')+' ('+money(p.ach)+'), its custom amount and its rollover. Cannot be undone.')){
+      if(confirm('Delete P'+(p.i+1)+' ('+dmy(p.s)+' to '+dmy(p.e)+')? This removes its '+rx.length+' entr'+(rx.length===1?'y':'ies')+' ('+money(p.ach)+'). Its rollover setting stays, so the full target shortfall carries on. Cannot be undone.')){
         const ids=rx.map(r=>r.id);S.rx=S.rx.filter(r=>ids.indexOf(r.id)<0);
-        if(t.rolls)delete t.rolls[p.i];if(t.pov)delete t.pov[p.i];
-        if(ids.indexOf(editRx)>=0)clearRx();save();}}}
+                if(ids.indexOf(editRx)>=0)clearRx();save();}}}
   if(d.pprint){const [tid,pi]=d.pprint.split(':');printPeriod(tid,+pi)}
   if(d.tgper){tgPer[d.tgper]=!tgPer[d.tgper];render()}
   if(d.etg)loadTg(d.etg);
