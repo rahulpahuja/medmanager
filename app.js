@@ -659,15 +659,18 @@ function periodsOf(t){
   const lastRx=rxOfTarget(t.id,t.doctorId).map(r=>r.date).sort().pop()||'';
   const ceil=t.archivedAt?new Date(+t.archivedAt).toISOString().slice(0,10):today();
   const lim=[ceil,lastRx].sort().pop();
-  let s=t.start||today(),carry=0,i=0;
+  let s=t.start||today(),carry=0,i=0,prevRolled=false;
   while(i<240){
+    /* a rolled period must show the next one, even if it hasn't started, so the carry is visible */
+    const future=i>0&&s>lim;
+    if(future&&!prevRolled)break;
     const nx=addSpan(s,dur,t.unit),e=shiftDay(nx,-1);
     const base=+t.amount||0,ach=rxValueForTarget(t.id,t.doctorId,s,e),eff=base+carry,gap=eff-ach;
     const rolled=!!(t.auto||(t.rolls&&t.rolls[i]));
     out.push({i,s,e,base,carry,eff,ach,gap,rolled,cur:today()>=s&&today()<=e});
-    carry=rolled?gap:0;
+    carry=rolled?gap:0;prevRolled=rolled;
     s=nx;i++;
-    if(s>lim)break;
+    if(future||(i===1&&s>lim&&!rolled))break;
   }
   return out;
 }
