@@ -651,6 +651,9 @@ function addSpan(s,n,unit){
 const unitTxt=(n,u)=>n+' '+(u==='days'?'day':u==='years'?'year':'month')+(n==1?'':'s');
 /* a prescription now counts toward exactly one target, chosen on the entry */
 const rxOfTarget=(tid,did,f,t)=>S.rx.filter(r=>r.doctorId===did&&r.targetId===tid&&inRange(r.date,f,t));
+const hasPer=r=>r.period!=null&&r.period!=='';
+/* a prescription with a chosen period counts only there; otherwise it counts in the period its date falls in */
+const rxOfPeriod=(t,p)=>S.rx.filter(r=>r.doctorId===t.doctorId&&r.targetId===t.id&&(hasPer(r)?+r.period===p.i:inRange(r.date,p.s,p.e)));
 const rxValueForTarget=(tid,did,f,t)=>rxOfTarget(tid,did,f,t).reduce((s,r)=>s+rxTot(r),0);
 const activeTargetsOf=did=>S.targets.filter(t=>t.doctorId===did&&!t.archivedAt);
 const tgLabel=t=>(t.note?t.note+' — ':'')+money(t.amount)+' / '+unitTxt(t.dur,t.unit)+' from '+dmy(t.start);
@@ -684,7 +687,7 @@ function periodsOf(t,seen){
     if(future&&!prevRolled)break;
     const nx=addSpan(s,dur,t.unit),e=shiftDay(nx,-1);
     const from=inc.filter(x=>(i===0&&x.date<s)||(x.date>=s&&x.date<=e)),adj=from.reduce((a,x)=>a+x.gap,0);
-    const base=+t.amount||0,ach=rxValueForTarget(t.id,t.doctorId,s,e),eff=base+carry+adj,gap=eff-ach;
+    const base=+t.amount||0,ach=rxOfPeriod(t,{i,s,e}).reduce((a,r)=>a+rxTot(r),0),eff=base+carry+adj,gap=eff-ach;
     const rv=t.rolls&&t.rolls[i];
     const toId=(!t.auto&&typeof rv==='string')?rv:'';
     const rolled=!!(t.auto||rv);
@@ -878,7 +881,7 @@ function rxData(){
   const D={title:'Prescriptions',sub:rangeTxt(f,t)+(did?' \u00B7 '+doctor(did).name:'')+(city?' \u00B7 City '+city:'')+(q?' \u00B7 Search "'+val('rfQ')+'"':''),
     headers:['Date','Doctor','Target','Medical','City','Medicines','Qty','Discount','Amount'],aligns:['l','l','l','l','l','l','r','r','r'],
     ids:rows.map(r=>r.id),rowCls:rows.map(r=>editRx===r.id?'hl':''),
-    rows:rows.map(r=>[T(dmy(r.date)),T(doctor(r.doctorId).name),T(tgShort(r.targetId)),T(party(r.partyId).name),T(party(r.partyId).city||'\u2014'),
+    rows:rows.map(r=>[T(dmy(r.date)),T(doctor(r.doctorId).name),T(tgShort(r.targetId)+(r.targetId&&hasPer(r)?' \u00B7 P'+(+r.period+1):'')),T(party(r.partyId).name),T(party(r.partyId).city||'\u2014'),
       T((r.lines||[]).map(l=>l.name+(+l.qty?' \u00D7'+l.qty:'')).join(', ')||'\u2014'),T(rxQty(r)||'\u2014','','r'),
       T(+r.disc?r.disc+'% \u00B7 '+money(rxGross(r)*r.disc/100):'\u2014',+r.disc?'due':'','r'),T(money(rxTot(r)),'','r')])};
   const tv=rows.reduce((s,r)=>s+rxTot(r),0),tq=rows.reduce((s,r)=>s+rxQty(r),0),
@@ -923,10 +926,10 @@ function targetsData(){
 /* per-period detail: carry source and that period's own prescriptions, each editable/deletable */
 const tgOpen={},tgPer={};
 let tgView='grid';try{tgView=localStorage.getItem('tgview')==='list'?'list':'grid'}catch(e){}
-const tgIsOpen=(t,p)=>{const k=t.id+':'+p.i;return k in tgOpen?tgOpen[k]:p.cur};
+const tgIsOpen=(t,p)=>{const k=t.id+':'+p.i;return k in tgOpen?tgOpen[k]:false};
 function periodDetail(t,p){
   if(!tgIsOpen(t,p))return '';
-  const rx=rxOfTarget(t.id,t.doctorId,p.s,p.e).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.ts||0)-(b.ts||0));
+  const rx=rxOfPeriod(t,p).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.ts||0)-(b.ts||0));
   const notes=[];
   if(p.own)notes.push('Carried in '+smoney(p.own)+' from previous period (P'+p.i+'): '+(p.own>0?'shortfall added to this target':'surplus taken off this target'));
   p.from.forEach(x=>notes.push('Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+(x.pi+1)+' ended '+dmy(x.date)));
@@ -1050,12 +1053,22 @@ function fillSelects(){
   fillRxTargets();
 }
 /* the prescription form's target picker: the chosen doctor's active targets */
+/* the bill form's period picker: the chosen target's periods; Auto keeps counting by the bill date */
+function fillRxPeriods(){
+  const el=$('rPeriod');if(!el)return;
+  const t=S.targets.find(x=>x.id===$('rTarget').value),v=el.value;
+  const ps=t?periodsOf(t):[];
+  el.innerHTML='<option value="">Auto (by bill date)</option>'+ps.map(p=>'<option value="'+p.i+'">P'+(p.i+1)+' \u00B7 '+dmy(p.s)+' \u2013 '+dmy(p.e)+(p.cur?' \u00B7 now':'')+'</option>').join('');
+  el.disabled=!t;
+  el.value=ps.some(p=>String(p.i)===v)?v:'';
+}
 function fillRxTargets(){
   const el=$('rTarget');if(!el)return;
   const did=val('rDoc'),v=el.value,ts=activeTargetsOf(did).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
   el.innerHTML='<option value="">No target</option>'+ts.map(t=>'<option value="'+t.id+'">'+esc(tgLabel(t))+'</option>').join('');
   el.disabled=!did;
   el.value=ts.some(t=>t.id===v)?v:(!v&&!editRx&&ts.length===1?ts[0].id:'');
+  fillRxPeriods();
 }
 /* ledger filter dropdowns show "None selected"; the same selects elsewhere keep "All …" */
 const LEDGER_F=new Set(['fDoc','fParty','fCity','fItem']);
@@ -1375,11 +1388,12 @@ $('rxLines').addEventListener('click',e=>{
 });
 $('rxAdd').onclick=()=>{addLine().querySelector('input').focus()};
 $('rDoc').addEventListener('change',fillRxTargets);
+$('rTarget').addEventListener('change',fillRxPeriods);
 function loadRx(id){
   const r=S.rx.find(x=>x.id===id);if(!r)return;
   editRx=id;$('rDoc').value=r.doctorId;$('rParty').value=r.partyId;$('rDate').value=r.date||today();$('rNote').value=r.note||'';
   $('rDisc').value=r.disc||'';$('rGst').value=r.gst||'';
-  fillRxTargets();$('rTarget').value=r.targetId||'';
+  fillRxTargets();$('rTarget').value=r.targetId||'';fillRxPeriods();$('rPeriod').value=hasPer(r)?String(r.period):'';
   $('rxLines').innerHTML='';(r.lines&&r.lines.length?r.lines:[{}]).forEach(addLine);lineTot();
   $('rxFormTitle').textContent='Editing entry of '+dmy(r.date)+' \u00B7 '+doctor(r.doctorId).name;
   $('rSave').textContent='Update prescription';$('rCancel').style.display='';$('rxCard').classList.add('editing');
@@ -1387,7 +1401,7 @@ function loadRx(id){
 }
 function clearRx(){
   editRx=null;$('rNote').value='';$('rDisc').value='';$('rGst').value='';$('rxLines').innerHTML='';addLine();lineTot();
-  if($('rTarget')){$('rTarget').value='';fillRxTargets();}
+  if($('rTarget')){$('rTarget').value='';$('rPeriod').value='';fillRxTargets();}
   $('rxFormTitle').textContent='New prescription entry';$('rSave').textContent='Save prescription';
   $('rCancel').style.display='none';$('rxCard').classList.remove('editing');
 }
@@ -1548,7 +1562,8 @@ $('rSave').onclick=()=>{
   absorbItems(lines);
   let targetId=$('rTarget').value||'';
   if(targetId&&!activeTargetsOf(doctorId).some(t=>t.id===targetId))targetId='';
-  const rec={doctorId,partyId,targetId,date:$('rDate').value||today(),note:val('rNote'),
+  const period=targetId&&$('rPeriod').value!==''?+$('rPeriod').value:'';
+  const rec={doctorId,partyId,targetId,period,date:$('rDate').value||today(),note:val('rNote'),
     disc:Math.max(0,+val('rDisc')||0),gst:Math.max(0,+val('rGst')||0),lines};
   if(editRx)Object.assign(S.rx.find(x=>x.id===editRx),rec);
   else S.rx.push(Object.assign({id:uid()},rec));
@@ -1876,7 +1891,7 @@ function mergeData(d){
     if(!S.doctors.some(x=>x.id===did)||!S.parties.some(x=>x.id===pid))return;
     const lines=(r.lines||[]).map(l=>({name:l.name||'',qty:+l.qty||0,rate:+l.rate||0,amount:+l.amount||0}));
     if(r.id&&S.rx.some(x=>x.id===r.id)){skip.r++;return}
-    S.rx.push({id:(r.id&&!S.rx.some(x=>x.id===r.id))?r.id:uid(),doctorId:did,partyId:pid,targetId:r.targetId||'',date:r.date,note:r.note||'',lines,ts:+r.ts||nowTs()});add.r++;
+    S.rx.push({id:(r.id&&!S.rx.some(x=>x.id===r.id))?r.id:uid(),doctorId:did,partyId:pid,targetId:r.targetId||'',period:r.period==null?'':r.period,date:r.date,note:r.note||'',lines,ts:+r.ts||nowTs()});add.r++;
   });
   (d.targets||[]).forEach(t=>{
     const did=dmap[t.doctorId]||t.doctorId;
