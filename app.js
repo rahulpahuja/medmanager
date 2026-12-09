@@ -936,10 +936,12 @@ function periodDetail(t,p){
   const list=rx.length?'<table class="ptab"><thead><tr><th>Date</th><th>Medical</th><th>Items</th><th class="r">Value</th><th class="act-col noprint"></th></tr></thead><tbody>'+
     rx.map(r=>'<tr><td class="num">'+dmy(r.date)+'</td><td>'+esc(party(r.partyId).name)+'</td><td class="pitems">'+
       esc((r.lines||[]).map(l=>l.name+' \u00D7'+l.qty).join(', '))+'</td><td class="r num">'+money(rxTot(r))+'</td>'+
-      '<td class="nowrap act-col noprint"><button class="ico e" data-er="'+r.id+'" title="Edit">\u270E</button>'+
+      '<td class="nowrap act-col noprint"><button class="ghost" data-eprint="'+t.id+':'+p.i+':'+r.id+'" title="Print this entry">Print</button> <button class="ico e" data-er="'+r.id+'" title="Edit">\u270E</button>'+
       '<button class="ico d" data-dr="'+r.id+'" title="Delete">\u2715</button></td></tr>').join('')+'</tbody></table>'
     :'<div class="muted">No prescriptions in this period.</div>';
-  return '<tr class="pdet"><td colspan="9"><div class="pline"><b>Prescribed this period: '+money(p.ach)+'</b>'+
+  const pb='<span class="pbtns noprint"><button class="ghost" data-pprint="'+t.id+':'+p.i+'" title="Figures and all entries together on one sheet">Print period (all entries)</button>'+
+    (rx.length>1?'<button class="ghost" data-eprint="'+t.id+':'+p.i+':" title="Every entry on its own page">Print each entry separately</button>':'')+'</span>';
+  return '<tr class="pdet"><td colspan="9"><div class="pline"><b>Prescribed this period: '+money(p.ach)+'</b>'+pb+
     (notes.length?'<span class="pnotes">'+notes.map(n=>'<span>\u21B3 '+n+'</span>').join('')+'</span>':'')+'</div>'+list+'</td></tr>';
 }
 function paintTargets(D){
@@ -1448,6 +1450,7 @@ document.body.addEventListener('click',e=>{
     if(p){tgOpen[d.pexp]=!tgIsOpen(t,p);render()}}
   if(d.tgview){tgView=d.tgview==='grid'?'grid':'list';try{localStorage.setItem('tgview',tgView)}catch(e){}render()}
   if(d.tgprint)printTarget(d.tgprint);
+  if(d.eprint){const [tid,pi,rid]=d.eprint.split(':');printEntries(tid,+pi,rid||null)}
   if(d.pprint){const [tid,pi]=d.pprint.split(':');printPeriod(tid,+pi)}
   if(d.tgper){tgPer[d.tgper]=!tgPer[d.tgper];render()}
   if(d.etg)loadTg(d.etg);
@@ -1485,8 +1488,7 @@ function printPeriod(tid,i){
   const rows=rx.map(r=>'<tr><td class="num">'+dmy(r.date)+'</td><td>'+esc(party(r.partyId).name)+'</td><td>'+
     esc((r.lines||[]).map(l=>l.name+(+l.qty?' \u00D7'+l.qty:'')).join(', '))+'</td><td class="r num">'+money(rxTot(r))+'</td></tr>').join('');
   const total=rx.reduce((a,r)=>a+rxTot(r),0);
-  const sh=$('printSheet');
-  sh.innerHTML='<h2>'+esc(doctor(t.doctorId).name)+' \u00B7 Target period P'+(p.i+1)+'</h2>'+
+  const html='<h2>'+esc(doctor(t.doctorId).name)+' \u00B7 Target period P'+(p.i+1)+'</h2>'+
     '<p>'+esc(tgLabel(t))+'<br>Period '+dmy(p.s)+' to '+dmy(p.e)+' \u00B7 printed '+dmy(today())+'</p>'+
     '<table><thead><tr><th class="r">Base target</th><th class="r">Carried in</th><th class="r">Effective target</th><th class="r">Prescribed</th><th class="r">Short / surplus</th></tr></thead>'+
     '<tbody><tr><td class="r num">'+money(p.base)+'</td><td class="r num">'+(p.carry?smoney(p.carry):'\u2014')+'</td><td class="r num"><b>'+money(p.eff)+'</b></td>'+
@@ -1495,10 +1497,35 @@ function printPeriod(tid,i){
     '<h3>Entries in this period ('+rx.length+')</h3>'+
     (rx.length?'<table><thead><tr><th>Date</th><th>Medical</th><th>Medicines</th><th class="r">Amount</th></tr></thead><tbody>'+rows+
       '</tbody><tfoot><tr><td colspan="3">Total</td><td class="r num">'+money(total)+'</td></tr></tfoot></table>':'<p>No prescriptions in this period.</p>');
+  printHtml(html);
+}
+function printHtml(html){
+  const sh=$('printSheet');sh.innerHTML=html;
   sh.classList.add('print-this');document.body.classList.add('print-tg');
   const done=()=>{window.removeEventListener('afterprint',done);document.body.classList.remove('print-tg');sh.classList.remove('print-this');sh.innerHTML=''};
   window.addEventListener('afterprint',done);
   window.print();
+}
+/* print entries of a period: one given entry, or every entry each on its own page */
+function entrySheet(r,t,p){
+  const lines=(r.lines||[]).map(l=>'<tr><td>'+esc(l.name)+'</td><td class="r num">'+(+l.qty||'\u2014')+'</td><td class="r num">'+(+l.rate?money(l.rate):'\u2014')+'</td><td class="r num">'+money(l.amount)+'</td></tr>').join('');
+  const gross=rxGross(r),disc=gross*(+r.disc||0)/100,gstAmt=(gross-disc)*(+r.gst||0)/100;
+  return '<h2>Prescription entry \u00B7 '+dmy(r.date)+'</h2>'+
+    '<p>'+esc(doctor(r.doctorId).name)+' \u00B7 '+esc(party(r.partyId).name)+(party(r.partyId).city?', '+esc(party(r.partyId).city):'')+'<br>'+
+    esc(tgLabel(t))+' \u00B7 Period P'+(p.i+1)+' ('+dmy(p.s)+' to '+dmy(p.e)+')</p>'+
+    '<table><thead><tr><th>Medicine</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>'+lines+'</tbody><tfoot>'+
+    '<tr><td colspan="3">Gross</td><td class="r num">'+money(gross)+'</td></tr>'+
+    (+r.disc?'<tr><td colspan="3">Discount '+r.disc+'%</td><td class="r num">\u2212'+money(disc)+'</td></tr>':'')+
+    (+r.gst?'<tr><td colspan="3">GST '+r.gst+'%</td><td class="r num">+'+money(gstAmt)+'</td></tr>':'')+
+    '<tr><td colspan="3"><b>Total</b></td><td class="r num"><b>'+money(rxTot(r))+'</b></td></tr></tfoot></table>'+
+    (r.note?'<p>Note: '+esc(r.note)+'</p>':'');
+}
+function printEntries(tid,i,rid){
+  const t=S.targets.find(x=>x.id===tid),p=t&&periodsOf(t)[i];if(!p)return;
+  let rx=rxOfPeriod(t,p).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.ts||0)-(b.ts||0));
+  if(rid)rx=rx.filter(r=>r.id===rid);
+  if(!rx.length)return;
+  printHtml(rx.map(r=>'<div class="pgbrk">'+entrySheet(r,t,p)+'</div>').join(''));
 }
 
 /* ---------- roll a period into the next period, another target, or a new target ---------- */

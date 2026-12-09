@@ -204,8 +204,11 @@ header .sub{cursor:default}
   *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
 #printSheet{display:none}
+.pbtns{display:flex;gap:6px;margin-left:auto}
 @media print{
 body.print-tg #printSheet.print-this{display:block;color:#000}
+#printSheet .pgbrk{break-after:page;page-break-after:always}
+#printSheet .pgbrk:last-child{break-after:auto;page-break-after:auto}
 #printSheet h2{margin:0 0 4px;font-size:18px}#printSheet h3{margin:16px 0 6px;font-size:14px}#printSheet p{margin:4px 0 10px;font-size:13px}
 body.print-tg *{visibility:hidden}
 body.print-tg .print-this,body.print-tg .print-this *{visibility:visible}
