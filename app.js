@@ -921,7 +921,8 @@ function targetsData(){
   return D;
 }
 /* per-period detail: carry source and that period's own prescriptions, each editable/deletable */
-const tgOpen={};
+const tgOpen={},tgPer={};
+let tgView='grid';try{tgView=localStorage.getItem('tgview')==='list'?'list':'grid'}catch(e){}
 const tgIsOpen=(t,p)=>{const k=t.id+':'+p.i;return k in tgOpen?tgOpen[k]:p.cur};
 function periodDetail(t,p){
   if(!tgIsOpen(t,p))return '';
@@ -940,6 +941,8 @@ function periodDetail(t,p){
 }
 function paintTargets(D){
   const el=$('tgList');
+  el.className=tgView==='grid'?'tgrid':'';
+  document.querySelectorAll('[data-tgview]').forEach(b=>b.classList.toggle('on',b.dataset.tgview===tgView));
   if(!D.cards.length){el.innerHTML='<div class="empty">No targets set. Add one above.</div>';return}
   el.innerHTML=D.cards.map(c=>{
     const t=c.t,d=doctor(t.doctorId);
@@ -950,7 +953,8 @@ function paintTargets(D){
       '<span class="sp noprint">'+
         '<button class="ghost" data-tgauto="'+t.id+'">'+(t.auto?'Turn off auto rollover':'Always roll over')+'</button>'+
         '<button class="ghost" data-tgarch="'+t.id+'">Archive</button>'+
-        '<button class="ico e" data-etg="'+t.id+'" title="Edit">\u270E</button>'+
+        '<button class="ghost" data-etg="'+t.id+'" title="Edit this target">Edit</button>'+
+        '<button class="ghost" data-tgprint="'+t.id+'" title="Print this target">Print</button>'+
         '<button class="ico d" data-dtg="'+t.id+'" title="Delete">\u2715</button>'+
       '</span></div>';
     const adjNote=(c.inc||[]).map(x=>'<div class="tadj">\u21B3 Adjusted '+smoney(x.gap)+' from \u201C'+esc(tgShort(x.src.id))+'\u201D, P'+
@@ -974,10 +978,19 @@ function paintTargets(D){
       Math.min(100,pct).toFixed(1)+'%"></div></div><span class="tprog-pct">'+Math.round(pct)+'%</span></div>'+
       '<div class="tprog-cap">of target achieved so far · '+money(got)+' against '+money(tgt)+
       (c.ps.length>1?' over '+c.ps.length+' periods':'')+'</div></div>':'';
-    return '<div class="tcard">'+head+adjNote+prog+'<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
+    const table='<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
       '<th class="r">Base target</th><th class="r">Carried in</th><th class="r">Effective target</th><th class="r">Achieved</th>'+
       '<th class="r">Short / surplus</th><th class="act-col noprint">Rollover</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-      '<div class="bar2">'+done+' of '+c.ps.length+' period'+(c.ps.length===1?'':'s')+' met.</div></div>';
+      '<div class="bar2">'+done+' of '+c.ps.length+' period'+(c.ps.length===1?'':'s')+' met.</div>';
+    if(tgView!=='grid')return '<div class="tcard" data-card="'+t.id+'">'+head+adjNote+prog+table+'</div>';
+    /* grid: a compact card per target showing its current period; the full period table opens on demand */
+    const cp=c.ps.find(p=>p.cur)||c.ps[c.ps.length-1];
+    const sum=cp?'<div class="tsum"><div><span>P'+(cp.i+1)+(cp.cur?' \u00B7 now':'')+'</span><b>'+dmy(cp.s)+' \u2013 '+dmy(cp.e)+'</b></div>'+
+      '<div><span>Effective</span><b>'+money(cp.eff)+'</b></div><div><span>Achieved</span><b class="paid">'+money(cp.ach)+'</b></div>'+
+      '<div><span>Short / surplus</span><b class="'+cls(cp.gap)+'">'+gapTxt(cp.gap)+'</b></div></div>':'';
+    const open=!!tgPer[t.id];
+    return '<div class="tcard'+(open?' wide':'')+'" data-card="'+t.id+'">'+head+adjNote+prog+sum+'<div class="tmore noprint"><button class="ghost" data-tgper="'+t.id+'">'+
+      (open?'Hide periods':'Show all '+c.ps.length+' period'+(c.ps.length===1?'':'s'))+'</button></div>'+(open?table:'')+'</div>';
   }).join('');
 }
 
@@ -1415,6 +1428,9 @@ document.body.addEventListener('click',e=>{
       S.rx=S.rx.filter(v=>v.id!==d.dr);if(editRx===d.dr)clearRx();save();}}
   if(d.pexp){const [tid,pi]=d.pexp.split(':'),t=S.targets.find(v=>v.id===tid),p=t&&periodsOf(t)[+pi];
     if(p){tgOpen[d.pexp]=!tgIsOpen(t,p);render()}}
+  if(d.tgview){tgView=d.tgview==='grid'?'grid':'list';try{localStorage.setItem('tgview',tgView)}catch(e){}render()}
+  if(d.tgprint)printTarget(d.tgprint);
+  if(d.tgper){tgPer[d.tgper]=!tgPer[d.tgper];render()}
   if(d.etg)loadTg(d.etg);
   if(d.dtg){const x=S.targets.find(v=>v.id===d.dtg);
     if(confirm('Delete the '+money(x?x.amount:0)+' target for '+(x?doctor(x.doctorId).name:'')+'?')){
@@ -1428,6 +1444,17 @@ document.body.addEventListener('click',e=>{
     if(t){t.rolls=t.rolls||{};if(t.rolls[pi]){delete t.rolls[pi];save()}else openRoll(t,+pi)}}
   if(d.x)exportIt(d.x,e.target.closest('.card'));
 });
+
+/* print one target: show its period table, hide everything else, then restore */
+function printTarget(id){
+  const hadOpen=!!tgPer[id];tgPer[id]=true;render();
+  const card=document.querySelector('#tgList [data-card="'+id+'"]');if(!card){tgPer[id]=hadOpen;return}
+  card.classList.add('print-this');document.body.classList.add('print-tg');
+  const done=()=>{window.removeEventListener('afterprint',done);document.body.classList.remove('print-tg');
+    card.classList.remove('print-this');tgPer[id]=hadOpen;render()};
+  window.addEventListener('afterprint',done);
+  window.print();
+}
 
 /* ---------- roll a period into the next period, another target, or a new target ---------- */
 let rollCtx=null;

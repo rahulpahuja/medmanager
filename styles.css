@@ -144,6 +144,20 @@ tr.pdet td{background:var(--soft);padding:10px 16px 12px}
 .ptab{font-size:13px}
 .ptab th,.ptab td{padding:5px 10px!important;background:transparent!important}
 .pitems{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg{display:flex}
+.seg button{border-radius:0;margin:0}
+.seg button:first-child{border-radius:6px 0 0 6px}
+.seg button:last-child{border-radius:0 6px 6px 0;margin-left:-1px}
+.seg button.on{background:var(--soft);border-color:var(--teal);color:var(--ink);font-weight:700;position:relative}
+#tgList.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px;align-items:start}
+#tgList.tgrid .tcard{margin-bottom:0}
+#tgList.tgrid .tcard.wide{grid-column:1/-1}
+#tgList.tgrid .thead.tg{flex-direction:column;align-items:stretch}
+#tgList.tgrid .thead .sp{margin-left:0;flex-wrap:wrap}
+.tsum{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;padding:0 16px 12px}
+.tsum span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2)}
+.tsum b{font-size:14px}
+.tmore{padding:0 16px 14px}
 .tadj{padding:0 16px 10px;font-size:12px;color:var(--ink2)}
 .tprog{padding:0 16px 14px}
 .tprog-row{display:flex;align-items:center;gap:12px}
@@ -187,6 +201,10 @@ header .sub{cursor:default}
   *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 }
 @media print{
+body.print-tg *{visibility:hidden}
+body.print-tg .print-this,body.print-tg .print-this *{visibility:visible}
+body.print-tg .print-this{position:absolute;left:0;top:0;width:100%;margin:0}
+
   body{background:#fff}
   #splash,header,.tabs,.noprint,.exp,.act-col,.ico,.hint{display:none!important}
   main{padding:0;max-width:none}
