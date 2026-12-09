@@ -903,12 +903,12 @@ function paintTargets(D){
   if(!D.cards.length){el.innerHTML='<div class="empty">No targets set. Add one above.</div>';return}
   el.innerHTML=D.cards.map(c=>{
     const t=c.t,d=doctor(t.doctorId);
-    const head='<div class="thead"><b>'+esc(d.name)+'</b>'+
-      '<span class="meta">'+money(t.amount)+' every '+esc(unitTxt(t.dur,t.unit))+' \u00B7 from '+dmy(t.start)+
-      ' \u00B7 '+c.all+' period'+(c.all===1?'':'s')+(t.note?' \u00B7 '+esc(t.note):'')+'</span>'+
-      '<span class="pill">'+(t.auto?'Auto rollover on':'Auto rollover off')+'</span>'+
+    const head='<div class="thead tg"><div class="tt"><b>'+esc(d.name)+'</b>'+(t.note?'<span class="tnote">'+esc(t.note)+'</span>':'')+
+      '<div class="meta">'+money(t.amount)+' every '+esc(unitTxt(t.dur,t.unit))+' \u00B7 from '+dmy(t.start)+
+      ' \u00B7 '+c.all+' period'+(c.all===1?'':'s')+'</div>'+
+      '<div class="tauto '+(t.auto?'on':'off')+'"><i></i>'+(t.auto?'Auto rollover on':'Auto rollover off')+'</div></div>'+
       '<span class="sp noprint">'+
-        '<button class="ghost" data-tgauto="'+t.id+'">'+(t.auto?'Turn off auto rollover':'Roll over into next period, always')+'</button>'+
+        '<button class="ghost" data-tgauto="'+t.id+'">'+(t.auto?'Turn off auto rollover':'Always roll over')+'</button>'+
         '<button class="ghost" data-tgarch="'+t.id+'">Archive</button>'+
         '<button class="ico e" data-etg="'+t.id+'" title="Edit">\u270E</button>'+
         '<button class="ico d" data-dtg="'+t.id+'" title="Delete">\u2715</button>'+
@@ -926,14 +926,14 @@ function paintTargets(D){
     const done=c.ps.filter(p=>p.gap<=0).length;
     const tgt=c.ps.reduce((s,p)=>s+p.base,0),got=c.ps.reduce((s,p)=>s+p.ach,0);
     const pct=tgt>0?got/tgt*100:0,lvl=pct>=100?'full':pct>=50?'mid':'low';
-    const prog=tgt>0?'<div class="tprog"><div class="tprog-track"><div class="tprog-fill '+lvl+'" style="width:'+
-      Math.min(100,pct).toFixed(1)+'%"></div><span class="tprog-pct">'+Math.round(pct)+'%</span></div>'+
+    const prog=tgt>0?'<div class="tprog"><div class="tprog-row"><div class="tprog-track"><div class="tprog-fill '+lvl+'" style="width:'+
+      Math.min(100,pct).toFixed(1)+'%"></div></div><span class="tprog-pct">'+Math.round(pct)+'%</span></div>'+
       '<div class="tprog-cap">of target achieved so far · '+money(got)+' against '+money(tgt)+
       (c.ps.length>1?' over '+c.ps.length+' periods':'')+'</div></div>':'';
-    return '<div class="tcard">'+head+'<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
+    return '<div class="tcard">'+head+prog+'<div class="scroll"><table><thead><tr><th>Period</th><th>From</th><th>To</th>'+
       '<th class="r">Base target</th><th class="r">Carried in</th><th class="r">Effective target</th><th class="r">Achieved</th>'+
       '<th class="r">Short / surplus</th><th class="act-col noprint">Rollover</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-      prog+'<div class="bar2">'+done+' of '+c.ps.length+' period'+(c.ps.length===1?'':'s')+' met.</div></div>';
+      '<div class="bar2">'+done+' of '+c.ps.length+' period'+(c.ps.length===1?'':'s')+' met.</div></div>';
   }).join('');
 }
 
