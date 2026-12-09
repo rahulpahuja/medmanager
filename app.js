@@ -21,7 +21,9 @@ const nowTs=()=>{const n=Date.now();return tsSeq=n>tsSeq?n:tsSeq+1};
 const stampTs=()=>['parties','bills','deposits','doctors','rx','targets','items','incentives']
   .forEach(k=>(S[k]||[]).forEach(o=>{if(o&&o.ts==null)o.ts=nowTs()}));
 const esc=s=>String(s==null?'':s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-const today=()=>new Date().toISOString().slice(0,10);
+/* local calendar date as YYYY-MM-DD: toISOString() is UTC and drops a day east of Greenwich */
+const isoLocal=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>isoLocal(new Date());
 const val=id=>$(id).value.trim();
 const T=(t,c,a)=>({t:t==null?'':String(t),c:c||'',a:a||'l'});
 
@@ -329,8 +331,8 @@ function licPaint(){
     $('licDetails').innerHTML=fmtSum([
       ['Licensed to',esc(LICINFO.label)],
       ['Status',st[0],st[1]],
-      ['Expires',LICINFO.expiresAt?dmy(new Date(+LICINFO.expiresAt).toISOString().slice(0,10)):'No expiry'],
-      ['Last paid',LICINFO.lastPaidAt?dmy(new Date(+LICINFO.lastPaidAt).toISOString().slice(0,10)):'—'],
+      ['Expires',LICINFO.expiresAt?dmy(isoLocal(new Date(+LICINFO.expiresAt))):'No expiry'],
+      ['Last paid',LICINFO.lastPaidAt?dmy(isoLocal(new Date(+LICINFO.lastPaidAt))):'—'],
     ]);
   } else $('licDetails').style.display='none';
   if(LIC.hash&&LIC.key){
@@ -637,8 +639,6 @@ const incOf=did=>S.incentives.filter(x=>x.doctorId===did);
 const incEarned=(did,f,t)=>rxOf(did,f,t).reduce((s,r)=>s+rxTot(r)*commPctOn(doctor(did),r.date)/100,0);
 const incPaid=(did,f,t)=>incOf(did).filter(x=>inRange(x.date,f,t)).reduce((s,x)=>s+(+x.amount||0),0);
 const incBalance=did=>incEarned(did)-incPaid(did);
-/* local calendar date as YYYY-MM-DD: toISOString() is UTC and drops a day east of Greenwich */
-const isoLocal=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 function shiftDay(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return isoLocal(d)}
 function addSpan(s,n,unit){
   const d=new Date(s+'T00:00:00');
@@ -675,7 +675,7 @@ function periodsOf(t,seen){
   seen=seen||[];
   const dur=Math.max(1,+t.dur||1),out=[],inc=incomingTo(t,seen);
   const lastRx=rxOfTarget(t.id,t.doctorId).map(r=>r.date).sort().pop()||'';
-  const ceil=t.archivedAt?new Date(+t.archivedAt).toISOString().slice(0,10):today();
+  const ceil=t.archivedAt?isoLocal(new Date(+t.archivedAt)):today();
   const lim=[ceil,lastRx].concat(inc.map(x=>x.date)).sort().pop();
   let s=t.start||today(),carry=0,i=0,prevRolled=false;
   while(i<240){
@@ -978,7 +978,7 @@ function renderArchiveHistory(){
         '<td class="num">'+dmy(t.start)+'</td><td class="r num">'+met+' / '+ps.length+'</td>'+
         '<td class="r num">'+money(tgt)+'</td><td class="r num paid">'+money(got)+'</td>'+
         '<td class="r num '+(pct>=100?'paid':'due')+'">'+pct+'%</td>'+
-        '<td class="num">'+dmy(new Date(+t.archivedAt).toISOString().slice(0,10))+'</td>'+
+        '<td class="num">'+dmy(isoLocal(new Date(+t.archivedAt)))+'</td>'+
         '<td class="nowrap act-col noprint"><button class="ghost" data-tgrestore="'+t.id+'">Restore</button>'+
         '<button class="ico d" data-tgdel="'+t.id+'" title="Delete for good">✕</button></td></tr>';
     }).join('');
